@@ -1,0 +1,201 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Baseball Swing Critique (MVP)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="styles.css" />
+
+  <!-- TensorFlow.js (optional utility) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.14.0/dist/tf.min.js"></script>
+
+  <!-- MediaPipe Pose (global 'Pose' class) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5/pose.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+</head>
+
+<body>
+  <header>
+    <h1>Baseball Swing Critique (MVP)</h1>
+    <p>Upload a side-view hitting video and get instant feedback. Processing runs locally in your browser.</p>
+  </header>
+
+  <section class="controls">
+    <label class="file">
+      <input type="file" id="fileInput" accept="video/*" />
+      <span>Choose video…</span>
+    </label>
+    <button id="analyzeBtn" disabled>Analyze Swing</button>
+  </section>
+
+  <section class="viewers">
+    <div class="panel">
+      <h2>Video</h2>
+      <video id="video" controls playsinline></video>
+    </div>
+    <div class="panel">
+      <h2>Pose Overlay</h2>
+      <canvas id="overlay" width="640" height="360"></canvas>
+    </div>
+  </section>
+
+  <section class="results">
+    <div class="panel">
+      <h2>Scorecard</h2>
+      <div id="scorecard" class="card"></div>
+    </div>
+    <div class="panel">
+      <h2>Coaching Tips</h2>
+      <ul id="tips" class="tips"></ul>
+    </div>
+  </section>
+
+  <!-- NEW: Snapshots (five annotated images) -->
+  <section class="panel">
+    <h2>Swing Snapshots (See What Was Measured)</h2>
+    <p class="muted">Each image below shows the specific visual cues used to calculate the score.</p>
+
+    <div class="snapshots-grid">
+      <div class="snap-item">
+        <h3>Head Stability (Load → Contact)</h3>
+        <canvas id="snapHead" width="640" height="360"></canvas>
+        <p class="muted" id="snapHeadCaption"></p>
+      </div>
+
+      <div class="snap-item">
+        <h3>Hip–Shoulder Separation (Load)</h3>
+        <canvas id="snapSeparation" width="640" height="360"></canvas>
+        <p class="muted" id="snapSeparationCaption"></p>
+      </div>
+
+      <div class="snap-item">
+        <h3>Stride Length (Stance vs. Stride)</h3>
+        <canvas id="snapStride" width="640" height="360"></canvas>
+        <p class="muted" id="snapStrideCaption"></p>
+      </div>
+
+      <div class="snap-item">
+        <h3>Weight Transfer (Load → Contact)</h3>
+        <canvas id="snapWeight" width="640" height="360"></canvas>
+        <p class="muted" id="snapWeightCaption"></p>
+      </div>
+
+      <div class="snap-item">
+        <h3>Rotation Timing (Peak before Contact)</h3>
+        <canvas id="snapRotation" width="640" height="360"></canvas>
+        <p class="muted" id="snapRotationCaption"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Scoring guide (existing) -->
+  <section class="panel">
+    <h2>Scoring Guide (Developing / Good / Best)</h2>
+
+    <h3>Head Stability</h3>
+    <p><strong>Measures:</strong> Head movement from load to contact. Less movement = better tracking.</p>
+    <ul class="tips">
+      <li><strong>Developing (1–4):</strong> Head moves a lot; harder to track. <em>Improve:</em> Keep chin level; eyes on contact.</li>
+      <li><strong>Good (5–7):</strong> Some movement; mostly stable.</li>
+      <li><strong>Best (8–10):</strong> Very little movement; steady into contact.</li>
+    </ul>
+
+    <h3>Hip–Shoulder Separation (Torque)</h3>
+    <p><strong>Measures:</strong> Angle difference between hips and shoulders during load.</p>
+    <ul class="tips">
+      <li><strong>Developing (1–4):</strong> Little separation; move together. <em>Improve:</em> Load hips first; keep shoulders back briefly.</li>
+      <li><strong>Good (5–7):</strong> Moderate separation.</li>
+      <li><strong>Best (8–10):</strong> Strong coil; hips lead; shoulders resist.</li>
+    </ul>
+
+    <h3>Stride Length (% of height proxy)</h3>
+    <p><strong>Measures:</strong> Front-foot move distance vs. body height.</p>
+    <ul class="tips">
+      <li><strong>Developing (1–4):</strong> Too short or long; balance/power issues. <em>Improve:</em> Aim ~10–18% of height.</li>
+      <li><strong>Good (5–7):</strong> Near target; mostly balanced.</li>
+      <li><strong>Best (8–10):</strong> Controlled; stable base and timing.</li>
+    </ul>
+
+    <h3>Weight Transfer</h3>
+    <p><strong>Measures:</strong> Weight shift forward into contact.</p>
+    <ul class="tips">
+      <li><strong>Developing (1–4):</strong> Minimal shift; power stays back. <em>Improve:</em> Drive hips forward; firm front side.</li>
+      <li><strong>Good (5–7):</strong> Decent shift forward.</li>
+      <li><strong>Best (8–10):</strong> Strong, smooth transfer; hips lead.</li>
+    </ul>
+
+    <h3>Rotation Timing</h3>
+    <p><strong>Measures:</strong> When shoulder rotation speed peaks vs. contact; ideal peak just before.</p>
+    <ul class="tips">
+      <li><strong>Developing (1–4):</strong> Peak too early/late; reduced barrel speed. <em>Improve:</em> Hips first, then shoulders; peak just before contact.</li>
+      <li><strong>Good (5–7):</strong> Close to ideal.</li>
+      <li><strong>Best (8–10):</strong> Explosive turn peaking just before contact.</li>
+    </ul>
+
+    <p class="muted"><strong>Targets (adjust in Settings):</strong> Separation ~25–45 deg (ideal ~35); Stride ~10–18%; Rotation peak ~50–120 ms pre‑contact; Head stability (0–1) scaled; Weight transfer normalized.</p>
+  </section>
+
+  <!-- Settings Panel -->
+  <section class="panel">
+    <h2>Settings</h2>
+    <p>Adjust targets and tolerances. Click <strong>Apply Settings</strong> to update grades.</p>
+    <div class="settings-grid">
+      <div class="settings-item">
+        <label for="sepIdeal">Separation Ideal (deg)</label>
+        <input type="number" id="sepIdeal" value="35" step="1" />
+      </div>
+      <div class="settings-item">
+        <label for="sepTol">Separation Tolerance (deg)</label>
+        <input type="number" id="sepTol" value="10" step="1" />
+      </div>
+      <div class="settings-item">
+        <label for="strideIdeal">Stride Ideal (%)</label>
+        <input type="number" id="strideIdeal" value="14" step="0.5" />
+      </div>
+      <div class="settings-item">
+        <label for="strideTol">Stride Tolerance (%)</label>
+        <input type="number" id="strideTol" value="6" step="0.5" />
+      </div>
+      <div class="settings-item">
+        <label for="rotIdeal">Rotation Peak Ideal (ms)</label>
+        <input type="number" id="rotIdeal" value="85" step="1" />
+      </div>
+      <div class="settings-item">
+        <label for="rotTol">Rotation Peak Tolerance (ms)</label>
+        <input type="number" id="rotTol" value="45" step="1" />
+      </div>
+    </div>
+    <button id="applySettings" class="apply-btn">Apply Settings</button>
+  </section>
+
+  <!-- Player History + CSV export -->
+  <section class="panel">
+    <h2>Player Performance History</h2>
+    <div id="playerHistory"></div>
+
+    <h3 style="margin-top:1rem;">Export to CSV</h3>
+    <div class="settings-grid">
+      <div class="settings-item">
+        <label for="exportPlayerSelect">Select player</label>
+        <select id="exportPlayerSelect"></select>
+      </div>
+      <div class="settings-item" style="display:flex;align-items:flex-end;gap:.5rem;">
+        <button id="exportPlayerCsv" class="apply-btn">Export Selected Player (CSV)</button>
+        <button id="exportAllCsv" class="apply-btn">Export All Players (CSV)</button>
+      </div>
+    </div>
+    <p class="muted">CSV includes timestamp, grades (1–10), and raw metrics (rounded to 1 decimal). Saved locally; nothing is uploaded.</p>
+  </section>
+
+  <footer>
+    <p>All analysis runs client-side. No video is uploaded to any server.</p>
+  </footer>
+
+  <!-- Load the app as an ES module so imports work -->
+  <script type="module" src="app.js"></script>
+</body>
+</html>
